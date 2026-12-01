@@ -21,6 +21,7 @@ Rezultatele ajung în `results/eval/<run-id>-<set>/`, director ignorat de git. O
 | `summary.json`, `summary.md` | metricile pe variantă |
 | `observations.csv` | toate observațiile propuse de LLM, confirmate sau eliminate, cu motivul, potrivirea cu referința și sursa inputului-dovadă (`evidence_source`) |
 | `reference_matches.csv` | fiecare observație de referință și dacă a fost găsită |
+| `errors.csv` | analiza erorilor pentru `proposed`: fiecare observație afișată care nu se potrivește cu nicio referință și fiecare referință ratată, cu cauza probabilă și coloane `(manual)` pentru confirmare |
 | `baseline_b_review.csv` | răspunsurile Baseline B lângă referință, pentru etichetare manuală |
 | `hints_review.csv` | indiciile de nivel 1 afișate, pentru verificarea manuală a scurgerilor |
 
@@ -42,6 +43,25 @@ Rezultatele ajung în `results/eval/<run-id>-<set>/`, director ignorat de git. O
 | `verifierRejectedMatchingReference` | dintre ele, câte se potriveau cu o referință: diagnostic bun, dar inputul-dovadă nu a arătat eroarea. Sunt erori reale pierdute de verificator |
 | `evidenceSource` | pentru `correctness` și `edge_case`, de unde vine inputul-dovadă: `failed_test` (un test picat, copiat din rezultate), `new_input` (un input scris de model) sau `unparseable`; cu rata de confirmare pe fiecare. Arată cât lucrează verificatorul efectiv: dacă aproape toate dovezile sunt teste picate, confirmarea e aproape automată |
 | `intervals` | pentru fiecare proporție: numărul (`38/46`), valoarea și intervalul de încredere de 95% Wilson. `missedSeverityWeighted` nu are interval, pentru că e o medie ponderată, nu o proporție |
+
+## Analiza erorilor (`errors.csv`, `errorCauses`)
+
+Ce e eroare decide potrivirea strictă; cauza spune de ce. Cauzele sunt atribuite automat, după reguli simple, deci trebuie confirmate de mână în coloana `cause (manual)`.
+
+| Tip | Cauză | Înseamnă |
+|---|---|---|
+| `false_positive` | `type_confusion` | locul e bun, dar tipul e celălalt din familia „răspuns greșit” (`correctness` față de `edge_case`) |
+| | `wrong_line` | tipul de problemă există în referință, dar pe altă linie |
+| | `wrong_type` | linia e a unei referințe, dar din cealaltă familie (răspuns greșit față de eficiență) |
+| | `no_line` | observație de răspuns greșit fără linie validă |
+| | `not_in_reference` | nimic asemănător în referință: fie o eroare reală lipsă din cheia de răspuns, fie una inventată (de verificat de mână) |
+| `missed` | `type_confusion` | găsită, dar cu celălalt tip din familie |
+| | `rejected_<motiv>` | propusă, dar eliminată (de exemplu `rejected_same_output`: inputul-dovadă nu a arătat eroarea) |
+| | `wrong_line` / `no_line` | modelul a propus o problemă din aceeași familie, dar în alt loc sau fără linie |
+| | `not_proposed` | modelul nu a propus nimic din familia ei |
+| | `llm_<stare>` | LLM-ul nu a dat observații (de exemplu `llm_failed`, `llm_not_used` când codul nu rulează) |
+
+Același caz poate apărea de două ori, o dată ca `false_positive` și o dată ca `missed` (de exemplu la `type_confusion`): sunt cele două fețe ale aceleiași greșeli, una pentru precizie, cealaltă pentru recall.
 
 **Potrivirea:** o observație se potrivește cu o referință dacă are același tip și o linie aflată la cel mult o linie distanță de liniile din referință.
 

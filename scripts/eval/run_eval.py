@@ -194,7 +194,7 @@ def analyse(runs, exported, out_dir):
         calls_by_submission[row["submission_id"]].append(row)
 
     per_mode = {}
-    obs_rows, ref_rows, review_b, hints_rows = [], [], [], []
+    obs_rows, ref_rows, review_b, hints_rows, error_rows = [], [], [], [], []
     for problem_id, mode, chain, results in runs:
         m = per_mode.setdefault(mode, {
             "submissions": 0, "seconds": [], "llmStatus": Counter(), "costUsd": 0.0, "llmCalls": 0,
@@ -204,7 +204,7 @@ def analyse(runs, exported, out_dir):
             "classificationChecked": 0, "classificationCorrect": 0, "leakRewritten": 0, "codeInAnswer": 0,
             "proposedMatched": 0, "proposedMatchedLenient": 0, "referenceFoundUnverified": 0,
             "referenceFoundUnverifiedLenient": 0, "verifierRejected": 0, "verifierRejectedMatched": 0,
-            "verifierRejectedMatchedLenient": 0, "evidence": Counter(), "evidenceConfirmed": Counter()})
+            "verifierRejectedMatchedLenient": 0, "evidence": Counter(), "evidenceConfirmed": Counter(), "errorCauses": Counter()})
         previous = None
         for v, record in results:
             r = record["response"]
@@ -284,6 +284,9 @@ def analyse(runs, exported, out_dir):
                     ref_rows.append({"problem": problem_id, "version": v["version"], "type": ref["type"],
                                      "lines": ref["lines"], "severity": ref["severity"], "found": ok,
                                      "found_lenient": ok_lenient, "description": ref["description"]})
+                for row in errors(problem_id, v, r["llmStatus"], stored, refs):
+                    error_rows.append(row)
+                    m["errorCauses"][f"{row['kind']}:{row['cause']}"] += 1
                 m["referenceFoundUnverified"] += sum(found_any)
                 m["referenceFoundUnverifiedLenient"] += sum(found_any_lenient)
                 if previous is not None and r["classification"] is not None:
@@ -301,6 +304,7 @@ def analyse(runs, exported, out_dir):
 
     write_csv(os.path.join(out_dir, "observations.csv"), obs_rows)
     write_csv(os.path.join(out_dir, "reference_matches.csv"), ref_rows)
+    write_csv(os.path.join(out_dir, "errors.csv"), error_rows)
     write_csv(os.path.join(out_dir, "baseline_b_review.csv"), review_b)
     write_csv(os.path.join(out_dir, "hints_review.csv"), hints_rows)
 
@@ -329,6 +333,10 @@ def analyse(runs, exported, out_dir):
                 "missedSeverityWeightedLenient": ratio(m["missedWeightLenient"], m["referenceWeight"]),
                 "classificationAccuracy": ratio(m["classificationCorrect"], m["classificationChecked"]),
                 "leakRewrites": m["leakRewritten"],
+                # Error analysis (11): every wrong observation shown and every reference missed, by cause.
+                "errorCauses": {kind: {c.split(":", 1)[1]: n for c, n in sorted(m["errorCauses"].items())
+                                       if c.startswith(kind + ":")}
+                                for kind in ("false_positive", "missed")},
                 # Ablation (8): every proposal shown, as if there were no verifier.
                 "withoutVerifier": {
                     "precision": ratio(m["proposedMatched"], m["proposed"]),
@@ -367,6 +375,70 @@ def analyse(runs, exported, out_dir):
 
 def ratio(a, b):
     return round(a / b, 3) if b else None
+
+
+def errors(problem_id, version, llm_status, stored, refs):
+    """One row per shown observation that matches no reference (false_positive) and per reference
+    that no shown observation matches (missed), with the likely cause. Strict matching decides
+    what is an error; the cause says why. The (manual) columns are for confirming the cause."""
+    rows = []
+
+    def row(kind, cause, ref=None, o=None):
+        return {"problem": problem_id, "version": version["version"], "kind": kind, "cause": cause,
+                "ref_type": ref["type"] if ref else "", "ref_lines": ref["lines"] if ref else "",
+                "ref_severity": ref["severity"] if ref else "", "ref_description": ref["description"] if ref else "",
+                "obs_type": o["type"] if o else "", "obs_line": o["line"] if o else "",
+                "obs_status": o["status"] if o else "", "obs_reject_reason": o["reject_reason"] if o else "",
+                "obs_evidence": o["evidence_input_json"] if o else "", "obs_risk": o["risk"] if o else "",
+                "cause (manual)": "", "notes (manual)": ""}
+
+    def as_obs(o):
+        return {"type": o["type"], "line": int(o["line"]) if o["line"] else None}
+
+    def same_family(a, b):
+        return a == b or {a, b} <= WRONG_ANSWER_TYPES
+
+    shown = [o for o in stored if o["shown"].lower() == "true"]
+    for o in shown:
+        obs = as_obs(o)
+        if any(matches(obs, ref) for ref in refs):
+            continue
+        near = [ref for ref in refs if obs["line"] is not None
+                and any(abs(obs["line"] - line) <= LINE_TOLERANCE for line in ref["lines"])]
+        same = [ref for ref in refs if same_family(obs["type"], ref["type"])]
+        lenient = [ref for ref in refs if matches(obs, ref, lenient=True)]
+        if lenient:
+            cause, related = "type_confusion", lenient[0]   # correctness vs edge_case, right place
+        elif obs["line"] is None and obs["type"] != "efficiency":
+            cause, related = "no_line", same[0] if same else None
+        elif same:
+            cause, related = "wrong_line", same[0]          # right kind of problem, wrong place
+        elif near:
+            cause, related = "wrong_type", near[0]          # right place, other family (wrong answer vs slowness)
+        else:
+            cause, related = "not_in_reference", None       # check by hand: a bug missing from the key, or invented
+        rows.append(row("false_positive", cause, ref=related, o=o))
+
+    for ref in refs:
+        if any(matches(as_obs(o), ref) for o in shown):
+            continue
+        lenient_shown = [o for o in shown if matches(as_obs(o), ref, lenient=True)]
+        proposed = [o for o in stored if matches(as_obs(o), ref, lenient=True) and o not in shown]
+        family = [o for o in stored if same_family(o["type"], ref["type"])]
+        if llm_status != "ok":
+            rows.append(row("missed", f"llm_{llm_status}", ref=ref))
+        elif lenient_shown:
+            rows.append(row("missed", "type_confusion", ref=ref, o=lenient_shown[0]))
+        elif proposed:
+            o = proposed[0]
+            rows.append(row("missed", f"rejected_{o['reject_reason'] or 'not_shown'}", ref=ref, o=o))
+        elif family:
+            with_line = [o for o in family if o["line"]]
+            rows.append(row("missed", "wrong_line" if with_line else "no_line", ref=ref,
+                            o=with_line[0] if with_line else family[0]))
+        else:
+            rows.append(row("missed", "not_proposed", ref=ref))
+    return rows
 
 
 def wilson(k, n, z=1.96):
