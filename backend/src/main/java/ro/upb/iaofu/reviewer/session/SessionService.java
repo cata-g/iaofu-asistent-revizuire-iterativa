@@ -77,8 +77,12 @@ public class SessionService {
         submissions.saveAndFlush(submission);
 
         String diff = previous.map(p -> DiffService.unifiedDiff(p.getVersion(), p.getCode(), version, code)).orElse(null);
+        // What the student was told last time, with the hint levels they opened and their marks.
+        List<ObservationPrompt.PreviousObservation> previousObservations = previous
+                .map(p -> observations.views(p.getId()).stream().map(ObservationPrompt.PreviousObservation::of).toList())
+                .orElse(List.of());
         ObservationPrompt.Context context = new ObservationPrompt.Context(problem, version, code, diff, report,
-                classification);
+                classification, previousObservations);
         FeedbackStrategy.Result feedback = strategies.forMode(session.getMode()).produce(submission.getId(), context);
 
         submission.setAssistantMessage(feedback.assistantMessage());

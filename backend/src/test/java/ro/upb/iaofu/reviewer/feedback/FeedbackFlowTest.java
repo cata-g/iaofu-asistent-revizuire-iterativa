@@ -11,8 +11,11 @@ import static org.mockito.Mockito.when;
 
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.UUID;
+import org.assertj.core.groups.Tuple;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -26,6 +29,7 @@ import ro.upb.iaofu.reviewer.llm.LlmCallRepository;
 import ro.upb.iaofu.reviewer.llm.LlmClient;
 import ro.upb.iaofu.reviewer.observation.Observation;
 import ro.upb.iaofu.reviewer.observation.ObservationRepository;
+import ro.upb.iaofu.reviewer.observation.ObservationService;
 import ro.upb.iaofu.reviewer.observation.ObservationView;
 import ro.upb.iaofu.reviewer.problem.Problem;
 import ro.upb.iaofu.reviewer.problem.ProblemRepository;
@@ -47,6 +51,8 @@ class FeedbackFlowTest {
     LlmCallRepository llmCalls;
     @Autowired
     ProblemRepository problems;
+    @Autowired
+    ObservationService observationService;
 
     @MockitoBean
     LlmClient llm;
@@ -169,6 +175,94 @@ class FeedbackFlowTest {
         assertThat(r.observations()).isEmpty();
         assertThat(observations.findAll().getFirst().getRejectReason()).isEqualTo("leak");
         verify(llm, times(3)).complete(any());
+    }
+
+    /** One generator item; the evidence is a JSON object written as a string, as structured output sends it. */
+    private static String item(String type, int line, String input) {
+        return "{\"type\":\"" + type + "\",\"line\":" + line + ",\"evidenceInputJson\":\""
+                + input.replace("\"", "\\\"") + "\",\"risk\":\"Riscul " + type + " " + line
+                + ".\",\"hints\":[\"Unde?\",\"Ce idee?\",\"Concret.\"]}";
+    }
+
+    private static String observationsJson(String... items) {
+        return "{\"observations\":[" + String.join(",", items) + "]}";
+    }
+
+    private static final String HALF_TARGET = "{\"nums\":[3,2,4],\"target\":6}";
+    private static final String HALF_TARGET_REORDERED = "{\"target\":6,\"nums\":[3,2,4]}";
+
+    @Test
+    void wrongAnswersAreShownBeforeOtherTypesWhateverTheModelOrder() {
+        when(execution.runSingle(any(), eq(problem.referenceCode()), any())).thenReturn(single("[1,2]"));
+        when(execution.runSingle(any(), eq(v2), any())).thenReturn(single("[0,0]"));
+        when(llm.complete(any())).thenReturn(reply(observationsJson(
+                item("edge_case", 6, HALF_TARGET), item("correctness", 2, HALF_TARGET_REORDERED))));
+
+        Session s = sessions.create("two-sum", Mode.PROPOSED, "T");
+        SessionDtos.SubmissionResponse r = sessions.submit(s.getId(), v2);
+
+        assertThat(r.observations()).extracting(ObservationView::type).containsExactly("correctness", "edge_case");
+        // The history (after a refresh) keeps the same order.
+        assertThat(sessions.history(s.getId()).versions().getFirst().observations())
+                .extracting(ObservationView::type).containsExactly("correctness", "edge_case");
+    }
+
+    @Test
+    void theSameCauseOnANeighbouringLineIsADuplicateEvenWithAnotherType() {
+        when(llm.complete(any())).thenReturn(reply(observationsJson(
+                item("edge_case", 4, HALF_TARGET), item("correctness", 5, HALF_TARGET_REORDERED))));
+
+        SessionDtos.SubmissionResponse r = submit(Mode.PROPOSED);
+
+        // correctness ranks first, so the edge_case one is the duplicate
+        assertThat(r.observations()).extracting(ObservationView::type).containsExactly("correctness");
+        assertThat(observations.findAll()).filteredOn(o -> !o.isConfirmed())
+                .extracting(Observation::getType, Observation::getRejectReason)
+                .containsExactly(Tuple.tuple("edge_case", "duplicate"));
+    }
+
+    @Test
+    void theSameEvidenceWithoutALineIsADuplicate() {
+        when(llm.complete(any())).thenReturn(reply(observationsJson(
+                item("edge_case", 99, HALF_TARGET), item("edge_case", 99, HALF_TARGET))));
+
+        SessionDtos.SubmissionResponse r = submit(Mode.PROPOSED);
+
+        assertThat(r.observations()).hasSize(1);
+        assertThat(r.observations().getFirst().line()).isNull();
+    }
+
+    @Test
+    void aMalformedItemDoesNotCostARetry() {
+        String bad = "{\"type\":\"bug\",\"line\":1,\"evidenceInputJson\":\"\",\"risk\":\"r\",\"hints\":[\"a\"]}";
+        when(llm.complete(any())).thenReturn(reply(observationsJson(bad, item("edge_case", 4, HALF_TARGET))));
+
+        SessionDtos.SubmissionResponse r = submit(Mode.PROPOSED);
+
+        assertThat(r.llmStatus()).isEqualTo("ok");
+        assertThat(r.observations()).hasSize(1);
+        verify(llm, times(1)).complete(any());
+    }
+
+    @Test
+    void theNextVersionIsToldWhatTheStudentSawAndMarked() {
+        when(llm.complete(any())).thenReturn(reply(observationsJson(item("edge_case", 4, HALF_TARGET))));
+        Session s = sessions.create("two-sum", Mode.PROPOSED, "T");
+        SessionDtos.SubmissionResponse first = sessions.submit(s.getId(), v2);
+        UUID shown = first.observations().getFirst().id();
+        observationService.nextHint(shown);
+        observationService.feedback(shown, "false");
+
+        sessions.submit(s.getId(), v2);
+
+        ArgumentCaptor<LlmClient.Request> requests = ArgumentCaptor.forClass(LlmClient.Request.class);
+        verify(llm, times(2)).complete(requests.capture());
+        assertThat(requests.getAllValues().getFirst().user()).doesNotContain("## Observațiile arătate");
+        assertThat(requests.getAllValues().getLast().user())
+                .contains("## Observațiile arătate la versiunea anterioară")
+                .contains("- edge_case, linia 4: Riscul edge_case 4.")
+                .contains("Studentul a deschis 2 din 3 niveluri de indiciu; ultimul citit: „Ce idee?”")
+                .contains("Marcaj: falsă.");
     }
 
     @Test
