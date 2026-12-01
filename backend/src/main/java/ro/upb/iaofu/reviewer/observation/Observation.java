@@ -5,6 +5,8 @@ import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import java.time.Instant;
+import java.util.Comparator;
+import java.util.List;
 import java.util.UUID;
 
 /** An LLM hypothesis and its verification outcome (docs/contracte.md section 4). */
@@ -14,6 +16,16 @@ public class Observation {
 
     public static final String CONFIRMED = "confirmed";
     public static final String REJECTED = "rejected";
+
+    /**
+     * The order observations are shown in: a wrong answer before slowness (there is no point in
+     * speeding up code that gives wrong results), then the model's own order, which is the
+     * creation order.
+     */
+    public static final List<String> TYPE_RANK = List.of("correctness", "edge_case", "efficiency");
+    public static final Comparator<Observation> DISPLAY_ORDER = Comparator
+            .comparingInt((Observation o) -> TYPE_RANK.indexOf(o.getType()))
+            .thenComparing(Observation::getCreatedAt);
 
     @Id
     private UUID id;

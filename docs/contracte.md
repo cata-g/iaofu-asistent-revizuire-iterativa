@@ -204,7 +204,8 @@ O observație e o ipoteză a LLM-ului despre o problemă din cod. Ajunge la stud
 - `correctness` și `edge_case`: inputul trebuie să treacă `is_valid` (altfel `invalid_input`). Apoi se rulează codul studentului și referința pe input. Observația e confirmată dacă rezultatele normalizate diferă sau dacă studentul dă eroare ori timeout. Altfel e `same_output`.
 - `efficiency`: confirmată doar de o măsurătoare pe inputurile mari: un timeout sau o eroare care apare doar la scară (de exemplu `RecursionError`); altfel `not_slow`. Dovada afișată e măsurătoarea („La n = 10 000 depășește limita de 1000 ms.” sau „La n = 10 000 se oprește cu eroare: …”).
 - După verificare, filtrul anti-scurgere verifică riscul (afișat împreună cu nivelul 1) și nivelurile 1 și 2. Dacă găsește termeni interziși, cere modelului să rescrie cele trei texte, de cel mult 2 ori. O observație care încă scurge după asta e `rejected` cu `leak`; `leak_retries` arată câte rescrieri au fost necesare.
-- Două observații confirmate pe aceeași linie și de același tip: a doua e `duplicate`.
+- Observațiile confirmate se ordonează: întâi `correctness`, apoi `edge_case`, apoi `efficiency` (un răspuns greșit contează înaintea vitezei), iar în cadrul aceluiași tip rămâne ordinea modelului. Studentul le vede în aceeași ordine.
+- În această ordine, o observație e `duplicate` dacă descrie aceeași cauză ca una păstrată deja: aceeași familie (`correctness` și `edge_case` sunt o singură familie, „răspuns greșit”; `efficiency` e alta) și fie linii la cel mult 1 distanță, fie, când una nu are linie, același input-dovadă. Două observații `efficiency` fără linie sunt mereu duplicate, pentru că se sprijină pe aceeași măsurătoare.
 
 Studentul vede cel mult 3 observații confirmate. Observațiile eliminate se salvează în jurnal, dar nu se trimit la frontend.
 
@@ -227,7 +228,7 @@ Studentul vede cel mult 3 observații confirmate. Observațiile eliminate se sal
 
 ## 5. Răspunsul LLM
 
-Generatorul de observații cere modelului JSON cu schema de mai jos, prin ieșire structurată. Dacă răspunsul nu se poate parsa sau nu respectă schema, cererea se repetă o dată. Dacă nici a doua oară nu merge, studentul vede doar rezultatele testelor (N3).
+Generatorul de observații cere modelului JSON cu schema de mai jos, prin ieșire structurată. O observație care nu respectă schema e eliminată singură (și jurnalizată în logul backend-ului), iar celelalte merg mai departe. Cererea se repetă o dată doar dacă răspunsul nu se poate parsa, nu are lista `observations` sau toate observațiile din ea sunt greșite. Dacă nici a doua oară nu merge, studentul vede doar rezultatele testelor (N3).
 
 ```json
 {
@@ -246,7 +247,7 @@ Generatorul de observații cere modelului JSON cu schema de mai jos, prin ieșir
 - Cel mult 3 observații. `hints` are exact 3 elemente, iar `type` e unul dintre cele trei tipuri.
 - Inputul-dovadă vine ca șir JSON (`evidenceInputJson`), pentru că ieșirea structurată cere o schemă fixă, iar parametrii diferă de la o problemă la alta. Parserul acceptă și forma `evidenceInput` (obiect), folosită în fixtures. Un șir care nu e un obiect JSON cu exact parametrii funcției duce la `invalid_input`.
 - La `efficiency`, `evidenceInputJson` e șirul gol.
-- Promptul de sistem e în `backend/src/main/resources/prompts/observations-system.md`, iar mesajul cu contextul e construit de `ObservationPrompt`.
+- Promptul de sistem e în `backend/src/main/resources/prompts/observations-system.md`, iar mesajul cu contextul e construit de `ObservationPrompt`. De la a doua versiune, contextul include și observațiile afișate la versiunea anterioară: tipul, linia, riscul, câte niveluri de indiciu a deschis studentul (cu textul ultimului) și marcajul lui (utilă, falsă sau nemarcată).
 - Modelul implicit e `claude-haiku-5-5`, cu thinking adaptiv la effort `low`. Baseline B folosește aceleași setări.
 - Exemple: [`fixtures/llm/observations-valid.json`](../fixtures/llm/observations-valid.json) și [`fixtures/llm/observations-invalid.json`](../fixtures/llm/observations-invalid.json).
 

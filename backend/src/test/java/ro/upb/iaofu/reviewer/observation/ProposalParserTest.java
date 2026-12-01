@@ -10,8 +10,11 @@ import ro.upb.iaofu.reviewer.Fixtures;
 class ProposalParserTest {
 
     private List<Proposal> parse(String text) {
-        return ProposalParser.parse(text, Fixtures.JSON);
+        return ProposalParser.parse(text, Fixtures.JSON).proposals();
     }
+
+    private static final String ITEM =
+            "{\"type\":\"efficiency\",\"line\":1,\"evidenceInputJson\":\"\",\"risk\":\"r\",\"hints\":[\"a\",\"b\",\"c\"]}";
 
     @Test
     void parsesTheValidFixture() {
@@ -60,10 +63,29 @@ class ProposalParserTest {
 
     @Test
     void acceptsCodeFencesAndKeepsAtMostThree() {
-        String item = "{\"type\":\"efficiency\",\"line\":1,\"evidenceInputJson\":\"\",\"risk\":\"r\",\"hints\":[\"a\",\"b\",\"c\"]}";
-        String text = "```json\n{\"observations\":[" + String.join(",", item, item, item, item) + "]}\n```";
+        String text = "```json\n{\"observations\":[" + String.join(",", ITEM, ITEM, ITEM, ITEM) + "]}\n```";
 
         assertThat(parse(text)).hasSize(3);
+    }
+
+    @Test
+    void aMalformedItemIsDroppedAndTheRestKept() {
+        String bad = "{\"type\":\"bug\",\"line\":1,\"evidenceInputJson\":\"\",\"risk\":\"r\",\"hints\":[\"a\"]}";
+
+        ProposalParser.Parsed parsed = ProposalParser.parse("{\"observations\":[" + bad + "," + ITEM + ",7]}", Fixtures.JSON);
+
+        assertThat(parsed.proposals()).hasSize(1);
+        assertThat(parsed.proposals().getFirst().isEfficiency()).isTrue();
+        assertThat(parsed.dropped()).hasSize(2);
+    }
+
+    @Test
+    void everyItemMalformedIsInvalid() {
+        String bad = "{\"type\":\"efficiency\",\"line\":1,\"evidenceInputJson\":\"\",\"risk\":\"r\",\"hints\":[\"a\",\"b\"]}";
+
+        assertThatThrownBy(() -> parse("{\"observations\":[" + bad + "," + bad + "]}"))
+                .isInstanceOf(ProposalParser.InvalidResponseException.class)
+                .hasMessageContaining("3 levels");
     }
 
     @Test

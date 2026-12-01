@@ -35,8 +35,31 @@ public final class ObservationPrompt {
                                     "risk", Map.of("type", "string"),
                                     "hints", Map.of("type", "array", "items", Map.of("type", "string")))))));
 
+    /**
+     * What the student saw on the previous version: an observation shown to them, the hint levels
+     * they unlocked (the last one is the most concrete they read) and their mark, if any.
+     */
+    public record PreviousObservation(String type, Integer line, String risk, int levelsUnlocked, String lastHint,
+                                      String verdict) {
+
+        public static PreviousObservation of(ObservationView v) {
+            List<ObservationView.Hint> hints = v.hints();
+            return new PreviousObservation(v.type(), v.line(), v.risk(), hints.size(),
+                    hints.isEmpty() ? null : hints.getLast().text(), v.verdict());
+        }
+    }
+
     public record Context(Problem problem, int version, String code, String diff, TestReport report,
-                          Classification classification) {
+                          Classification classification, List<PreviousObservation> previousObservations) {
+
+        public Context {
+            previousObservations = previousObservations == null ? List.of() : List.copyOf(previousObservations);
+        }
+
+        public Context(Problem problem, int version, String code, String diff, TestReport report,
+                       Classification classification) {
+            this(problem, version, code, diff, report, classification, List.of());
+        }
     }
 
     public static String user(Context c) {
@@ -66,6 +89,25 @@ public final class ObservationPrompt {
                     .append("- Rezolvat: ").append(ids(c.classification().resolved())).append('\n')
                     .append("- Regresie nouă: ").append(ids(c.classification().regression())).append('\n')
                     .append("- Rămas: ").append(ids(c.classification().remaining())).append('\n');
+        }
+        if (!c.previousObservations().isEmpty()) {
+            s.append("\n## Observațiile arătate la versiunea anterioară\n\n");
+            for (PreviousObservation o : c.previousObservations()) {
+                s.append("- ").append(o.type());
+                if (o.line() != null) {
+                    s.append(", linia ").append(o.line());
+                }
+                s.append(": ").append(o.risk()).append("\n  Studentul a deschis ").append(o.levelsUnlocked())
+                        .append(" din ").append(ObservationService.LEVELS).append(" niveluri de indiciu");
+                if (o.lastHint() != null) {
+                    s.append("; ultimul citit: „").append(o.lastHint()).append('”');
+                }
+                s.append(".\n  Marcaj: ").append(switch (o.verdict() == null ? "" : o.verdict()) {
+                    case Feedback.USEFUL -> "utilă";
+                    case Feedback.FALSE -> "falsă";
+                    default -> "nemarcată";
+                }).append(".\n");
+            }
         }
         return s.toString();
     }

@@ -1,10 +1,9 @@
 package ro.upb.iaofu.reviewer.observation;
 
 import java.util.ArrayList;
-import java.util.HashSet;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -28,6 +27,7 @@ public class ObservationPipeline {
     public static final String DUPLICATE = "duplicate";
     public static final String LEAK = "leak";
     static final int MAX_LEAK_RETRIES = 2;
+    static final int LINE_TOLERANCE = 1;
     static final long GENERATOR_MAX_TOKENS = 6000;
     static final long REWRITE_MAX_TOKENS = 2000;
 
@@ -68,35 +68,78 @@ public class ObservationPipeline {
         }
     }
 
+    /**
+     * Verifies every proposal, ranks the confirmed ones, drops duplicates in rank order (so the
+     * better-ranked copy survives), then runs the leak filter on the ones left.
+     */
     public Result run(UUID submissionId, ObservationPrompt.Context context) {
         List<Proposal> proposals = generate(submissionId, context);
         Problem problem = context.problem();
 
-        List<Observation> confirmed = new ArrayList<>();
-        Set<String> seen = new HashSet<>();
+        List<Candidate> confirmed = new ArrayList<>();
+        List<Observation> all = new ArrayList<>();
         for (Proposal proposal : proposals) {
             Observation o = new Observation(submissionId, proposal.type(), validLine(proposal.line(), context.code()),
                     proposal.evidenceInput() == null ? null : proposal.evidenceInput().toString(), proposal.risk(),
                     json.writeValueAsString(proposal.hints()));
             CounterexampleVerifier.Verdict verdict = verifier.verify(problem, context.code(), context.report(), proposal);
             o.setOutputs(text(verdict.studentOutput()), text(verdict.expectedOutput()));
-            if (!verdict.confirmed()) {
-                o.reject(verdict.rejectReason());
-            } else if (!seen.add(proposal.type() + ":" + o.getLine())) {
-                o.reject(DUPLICATE);
+            if (verdict.confirmed()) {
+                confirmed.add(new Candidate(o, proposal));
             } else {
-                removeLeaks(submissionId, problem, context.code(), o, proposal.hints());
-                if (o.isConfirmed()) {
-                    confirmed.add(o);
-                }
+                o.reject(verdict.rejectReason());
             }
+            all.add(o);
+        }
+
+        // Same order the student sees them in; within a type, the model's own order (most important first).
+        confirmed.sort(Comparator.comparing(Candidate::observation, Observation.DISPLAY_ORDER));
+        List<Observation> kept = new ArrayList<>();
+        List<Observation> shown = new ArrayList<>();
+        for (Candidate c : confirmed) {
+            Observation o = c.observation();
+            if (kept.stream().anyMatch(k -> sameCause(k, o))) {
+                o.reject(DUPLICATE);
+                continue;
+            }
+            kept.add(o);
+            removeLeaks(submissionId, problem, context.code(), o, c.proposal().hints());
+            if (o.isConfirmed()) {
+                shown.add(o);
+            }
+        }
+
+        for (Observation o : all) {
             observations.save(o);
             log.info("Observation {} line {}: {}{}", o.getType(), o.getLine(), o.getStatus(),
                     o.getRejectReason() == null ? "" : " (" + o.getRejectReason() + ")");
         }
-        List<Observation> shown = confirmed.stream().limit(ProposalParser.MAX_OBSERVATIONS).toList();
         observationService.show(shown);
         return new Result(observationService.views(submissionId), "ok");
+    }
+
+    private record Candidate(Observation observation, Proposal proposal) {
+    }
+
+    /**
+     * Two confirmed observations describe the same cause when they are in the same family
+     * (correctness and edge_case both mean a wrong answer, and the line between them is a judgement
+     * call) and either point at the same place (lines at most one apart) or rest on the same
+     * evidence. Every efficiency observation rests on the same measurement, so one without a line
+     * duplicates any other.
+     */
+    static boolean sameCause(Observation a, Observation b) {
+        boolean aSlow = "efficiency".equals(a.getType());
+        if (aSlow != "efficiency".equals(b.getType())) {
+            return false;
+        }
+        if (a.getLine() != null && b.getLine() != null) {
+            return Math.abs(a.getLine() - b.getLine()) <= LINE_TOLERANCE;
+        }
+        if (aSlow) {
+            return true;
+        }
+        return a.getEvidenceInputJson() != null && a.getEvidenceInputJson().equals(b.getEvidenceInputJson());
     }
 
     /** One call plus one retry when the JSON is invalid (N3). */
@@ -107,7 +150,9 @@ public class ObservationPipeline {
         for (int attempt = 1; attempt <= 2; attempt++) {
             LlmClient.Reply reply = llm.call(submissionId, purpose, request);
             try {
-                return ProposalParser.parse(reply.text(), json);
+                ProposalParser.Parsed parsed = ProposalParser.parse(reply.text(), json);
+                parsed.dropped().forEach(reason -> log.warn("Dropped a malformed observation: {}", reason));
+                return parsed.proposals();
             } catch (ProposalParser.InvalidResponseException e) {
                 log.warn("Invalid generator response (attempt {}): {}", attempt, e.getMessage());
                 purpose = PURPOSE_RETRY;
