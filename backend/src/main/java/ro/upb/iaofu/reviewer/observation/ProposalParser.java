@@ -7,8 +7,9 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Parses and validates the generator's JSON (docs/contracte.md section 5). Any shape error
- * makes the whole response invalid, which triggers the single retry from N3.
+ * Parses and validates the generator's JSON (docs/contracte.md section 5). A malformed item is
+ * dropped on its own; the response as a whole is invalid (and retried once, N3) only when it is
+ * not JSON, has no observations array, or every item in it is malformed.
  */
 public final class ProposalParser {
 
@@ -24,7 +25,11 @@ public final class ProposalParser {
         }
     }
 
-    public static List<Proposal> parse(String text, JsonMapper json) {
+    /** The valid proposals, in the model's order, and why each malformed item was dropped. */
+    public record Parsed(List<Proposal> proposals, List<String> dropped) {
+    }
+
+    public static Parsed parse(String text, JsonMapper json) {
         JsonNode root;
         try {
             root = json.readTree(stripFences(text));
@@ -36,13 +41,25 @@ public final class ProposalParser {
             throw new InvalidResponseException("Missing 'observations' array");
         }
         List<Proposal> proposals = new ArrayList<>();
+        List<String> dropped = new ArrayList<>();
         for (JsonNode item : items) {
-            proposals.add(parseItem(item, json));
+            try {
+                proposals.add(parseItem(item, json));
+            } catch (InvalidResponseException e) {
+                dropped.add(e.getMessage());
+            }
         }
-        return proposals.size() > MAX_OBSERVATIONS ? proposals.subList(0, MAX_OBSERVATIONS) : proposals;
+        if (proposals.isEmpty() && !dropped.isEmpty()) {
+            throw new InvalidResponseException("Every observation is malformed: " + String.join("; ", dropped));
+        }
+        return new Parsed(proposals.size() > MAX_OBSERVATIONS ? proposals.subList(0, MAX_OBSERVATIONS) : proposals,
+                dropped);
     }
 
     private static Proposal parseItem(JsonNode item, JsonMapper json) {
+        if (item == null || !item.isObject()) {
+            throw new InvalidResponseException("Observation is not an object");
+        }
         String type = text(item, "type");
         if (!Proposal.TYPES.contains(type)) {
             throw new InvalidResponseException("Unknown type '" + type + "'");

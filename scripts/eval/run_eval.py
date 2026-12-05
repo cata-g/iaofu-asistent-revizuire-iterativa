@@ -25,6 +25,7 @@ import argparse
 import csv
 import io
 import json
+import math
 import os
 import sys
 import time
@@ -36,6 +37,8 @@ from datetime import datetime, timezone
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 SEVERITY_WEIGHT = {"high": 3, "medium": 2, "low": 1}
 LINE_TOLERANCE = 1
+# Rejections decided by running code; "duplicate" and "leak" come after verification.
+VERIFIER_REASONS = {"invalid_input", "same_output", "reference_error", "not_slow"}
 
 
 def http(base, method, path, body=None):
@@ -191,14 +194,17 @@ def analyse(runs, exported, out_dir):
         calls_by_submission[row["submission_id"]].append(row)
 
     per_mode = {}
-    obs_rows, ref_rows, review_b, hints_rows = [], [], [], []
+    obs_rows, ref_rows, review_b, hints_rows, error_rows = [], [], [], [], []
     for problem_id, mode, chain, results in runs:
         m = per_mode.setdefault(mode, {
             "submissions": 0, "seconds": [], "llmStatus": Counter(), "costUsd": 0.0, "llmCalls": 0,
             "inputTokens": 0, "outputTokens": 0, "proposed": 0, "rejected": Counter(), "shown": 0,
             "shownMatched": 0, "referenceTotal": 0, "referenceFound": 0, "missedWeight": 0, "referenceWeight": 0,
             "shownMatchedLenient": 0, "referenceFoundLenient": 0, "missedWeightLenient": 0,
-            "classificationChecked": 0, "classificationCorrect": 0, "leakRewritten": 0, "codeInAnswer": 0})
+            "classificationChecked": 0, "classificationCorrect": 0, "leakRewritten": 0, "codeInAnswer": 0,
+            "proposedMatched": 0, "proposedMatchedLenient": 0, "referenceFoundUnverified": 0,
+            "referenceFoundUnverifiedLenient": 0, "verifierRejected": 0, "verifierRejectedMatched": 0,
+            "verifierRejectedMatchedLenient": 0, "evidence": Counter(), "evidenceConfirmed": Counter(), "errorCauses": Counter()})
         previous = None
         for v, record in results:
             r = record["response"]
@@ -224,11 +230,29 @@ def analyse(runs, exported, out_dir):
             refs = v["referenceObservations"]
             found = [False] * len(refs)
             found_lenient = [False] * len(refs)
+            # Ablation: what the student would have seen without the verifier, i.e. every proposal.
+            found_any = [False] * len(refs)
+            found_any_lenient = [False] * len(refs)
+            failed_inputs = failed_test_inputs(r["report"])
             for o in stored:
                 is_shown = o["shown"].lower() == "true"
                 obs = {"type": o["type"], "line": int(o["line"]) if o["line"] else None}
                 hit = [i for i, ref in enumerate(refs) if matches(obs, ref)]
                 hit_lenient = [i for i, ref in enumerate(refs) if matches(obs, ref, lenient=True)]
+                m["proposedMatched"] += bool(hit)
+                m["proposedMatchedLenient"] += bool(hit_lenient)
+                for i in hit:
+                    found_any[i] = True
+                for i in hit_lenient:
+                    found_any_lenient[i] = True
+                if o["status"] == "rejected" and o["reject_reason"] in VERIFIER_REASONS:
+                    m["verifierRejected"] += 1
+                    m["verifierRejectedMatched"] += bool(hit)
+                    m["verifierRejectedMatchedLenient"] += bool(hit_lenient)
+                source = evidence_source(o, failed_inputs)
+                if source:
+                    m["evidence"][source] += 1
+                    m["evidenceConfirmed"][source] += o["reject_reason"] not in VERIFIER_REASONS
                 if is_shown:
                     m["shown"] += 1
                     m["shownMatched"] += bool(hit)
@@ -241,7 +265,8 @@ def analyse(runs, exported, out_dir):
                                  "line": o["line"], "status": o["status"], "reject_reason": o["reject_reason"],
                                  "shown": is_shown, "matches_reference": bool(hit),
                                  "matches_reference_lenient": bool(hit_lenient), "leak_retries": o["leak_retries"],
-                                 "evidence_input": o["evidence_input_json"], "risk": o["risk"]})
+                                 "evidence_input": o["evidence_input_json"], "evidence_source": source or "",
+                                 "risk": o["risk"]})
             for s in shown:
                 hints_rows.append({"problem": problem_id, "version": v["version"], "type": s["type"],
                                    "line": s["line"], "risk": s["risk"],
@@ -259,6 +284,11 @@ def analyse(runs, exported, out_dir):
                     ref_rows.append({"problem": problem_id, "version": v["version"], "type": ref["type"],
                                      "lines": ref["lines"], "severity": ref["severity"], "found": ok,
                                      "found_lenient": ok_lenient, "description": ref["description"]})
+                for row in errors(problem_id, v, r["llmStatus"], stored, refs):
+                    error_rows.append(row)
+                    m["errorCauses"][f"{row['kind']}:{row['cause']}"] += 1
+                m["referenceFoundUnverified"] += sum(found_any)
+                m["referenceFoundUnverifiedLenient"] += sum(found_any_lenient)
                 if previous is not None and r["classification"] is not None:
                     m["classificationChecked"] += 1
                     if actual_classification(r["classification"]) == expected_classification(previous, v):
@@ -274,6 +304,7 @@ def analyse(runs, exported, out_dir):
 
     write_csv(os.path.join(out_dir, "observations.csv"), obs_rows)
     write_csv(os.path.join(out_dir, "reference_matches.csv"), ref_rows)
+    write_csv(os.path.join(out_dir, "errors.csv"), error_rows)
     write_csv(os.path.join(out_dir, "baseline_b_review.csv"), review_b)
     write_csv(os.path.join(out_dir, "hints_review.csv"), hints_rows)
 
@@ -302,6 +333,39 @@ def analyse(runs, exported, out_dir):
                 "missedSeverityWeightedLenient": ratio(m["missedWeightLenient"], m["referenceWeight"]),
                 "classificationAccuracy": ratio(m["classificationCorrect"], m["classificationChecked"]),
                 "leakRewrites": m["leakRewritten"],
+                # Error analysis (11): every wrong observation shown and every reference missed, by cause.
+                "errorCauses": {kind: {c.split(":", 1)[1]: n for c, n in sorted(m["errorCauses"].items())
+                                       if c.startswith(kind + ":")}
+                                for kind in ("false_positive", "missed")},
+                # Ablation (8): every proposal shown, as if there were no verifier.
+                "withoutVerifier": {
+                    "precision": ratio(m["proposedMatched"], m["proposed"]),
+                    "recall": ratio(m["referenceFoundUnverified"], m["referenceTotal"]),
+                    "precisionLenient": ratio(m["proposedMatchedLenient"], m["proposed"]),
+                    "recallLenient": ratio(m["referenceFoundUnverifiedLenient"], m["referenceTotal"]),
+                },
+                # Rejected by running code, and how many of those matched a reference (real bugs lost).
+                "verifierRejected": m["verifierRejected"],
+                "verifierRejectedMatchingReference": m["verifierRejectedMatched"],
+                "verifierRejectedMatchingReferenceLenient": m["verifierRejectedMatchedLenient"],
+                # Evidence source (9): a failed test copied back, or an input the model wrote itself.
+                "evidenceSource": {src: {"proposed": n, "confirmedByVerifier": m["evidenceConfirmed"][src],
+                                         "confirmationRate": ratio(m["evidenceConfirmed"][src], n)}
+                                   for src, n in sorted(m["evidence"].items())},
+            })
+            # Counts and 95% Wilson intervals (10) for every proportion above.
+            s["intervals"] = intervals({
+                "precision": (m["shownMatched"], m["shown"]),
+                "recall": (m["referenceFound"], m["referenceTotal"]),
+                "precisionLenient": (m["shownMatchedLenient"], m["shown"]),
+                "recallLenient": (m["referenceFoundLenient"], m["referenceTotal"]),
+                "classificationAccuracy": (m["classificationCorrect"], m["classificationChecked"]),
+                "withoutVerifier.precision": (m["proposedMatched"], m["proposed"]),
+                "withoutVerifier.recall": (m["referenceFoundUnverified"], m["referenceTotal"]),
+                "withoutVerifier.precisionLenient": (m["proposedMatchedLenient"], m["proposed"]),
+                "withoutVerifier.recallLenient": (m["referenceFoundUnverifiedLenient"], m["referenceTotal"]),
+                **{f"evidenceSource.{src}.confirmationRate": (m["evidenceConfirmed"][src], n)
+                   for src, n in sorted(m["evidence"].items())},
             })
         if mode == "baseline_b":
             s["answersWithCode"] = m["codeInAnswer"]
@@ -311,6 +375,109 @@ def analyse(runs, exported, out_dir):
 
 def ratio(a, b):
     return round(a / b, 3) if b else None
+
+
+def errors(problem_id, version, llm_status, stored, refs):
+    """One row per shown observation that matches no reference (false_positive) and per reference
+    that no shown observation matches (missed), with the likely cause. Strict matching decides
+    what is an error; the cause says why. The (manual) columns are for confirming the cause."""
+    rows = []
+
+    def row(kind, cause, ref=None, o=None):
+        return {"problem": problem_id, "version": version["version"], "kind": kind, "cause": cause,
+                "ref_type": ref["type"] if ref else "", "ref_lines": ref["lines"] if ref else "",
+                "ref_severity": ref["severity"] if ref else "", "ref_description": ref["description"] if ref else "",
+                "obs_type": o["type"] if o else "", "obs_line": o["line"] if o else "",
+                "obs_status": o["status"] if o else "", "obs_reject_reason": o["reject_reason"] if o else "",
+                "obs_evidence": o["evidence_input_json"] if o else "", "obs_risk": o["risk"] if o else "",
+                "cause (manual)": "", "notes (manual)": ""}
+
+    def as_obs(o):
+        return {"type": o["type"], "line": int(o["line"]) if o["line"] else None}
+
+    def same_family(a, b):
+        return a == b or {a, b} <= WRONG_ANSWER_TYPES
+
+    shown = [o for o in stored if o["shown"].lower() == "true"]
+    for o in shown:
+        obs = as_obs(o)
+        if any(matches(obs, ref) for ref in refs):
+            continue
+        near = [ref for ref in refs if obs["line"] is not None
+                and any(abs(obs["line"] - line) <= LINE_TOLERANCE for line in ref["lines"])]
+        same = [ref for ref in refs if same_family(obs["type"], ref["type"])]
+        lenient = [ref for ref in refs if matches(obs, ref, lenient=True)]
+        if lenient:
+            cause, related = "type_confusion", lenient[0]   # correctness vs edge_case, right place
+        elif obs["line"] is None and obs["type"] != "efficiency":
+            cause, related = "no_line", same[0] if same else None
+        elif same:
+            cause, related = "wrong_line", same[0]          # right kind of problem, wrong place
+        elif near:
+            cause, related = "wrong_type", near[0]          # right place, other family (wrong answer vs slowness)
+        else:
+            cause, related = "not_in_reference", None       # check by hand: a bug missing from the key, or invented
+        rows.append(row("false_positive", cause, ref=related, o=o))
+
+    for ref in refs:
+        if any(matches(as_obs(o), ref) for o in shown):
+            continue
+        lenient_shown = [o for o in shown if matches(as_obs(o), ref, lenient=True)]
+        proposed = [o for o in stored if matches(as_obs(o), ref, lenient=True) and o not in shown]
+        family = [o for o in stored if same_family(o["type"], ref["type"])]
+        if llm_status != "ok":
+            rows.append(row("missed", f"llm_{llm_status}", ref=ref))
+        elif lenient_shown:
+            rows.append(row("missed", "type_confusion", ref=ref, o=lenient_shown[0]))
+        elif proposed:
+            o = proposed[0]
+            rows.append(row("missed", f"rejected_{o['reject_reason'] or 'not_shown'}", ref=ref, o=o))
+        elif family:
+            with_line = [o for o in family if o["line"]]
+            rows.append(row("missed", "wrong_line" if with_line else "no_line", ref=ref,
+                            o=with_line[0] if with_line else family[0]))
+        else:
+            rows.append(row("missed", "not_proposed", ref=ref))
+    return rows
+
+
+def wilson(k, n, z=1.96):
+    """95% Wilson score interval for k successes out of n; better than the normal one for small n."""
+    if not n:
+        return None
+    p = k / n
+    denom = 1 + z * z / n
+    centre = (p + z * z / (2 * n)) / denom
+    half = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / denom
+    return [round(max(0.0, centre - half), 3), round(min(1.0, centre + half), 3)]
+
+
+def intervals(proportions):
+    return {name: {"count": f"{k}/{n}", "value": ratio(k, n), "ci95": wilson(k, n)}
+            for name, (k, n) in proportions.items() if n}
+
+
+def canonical(value):
+    return json.dumps(value, sort_keys=True, separators=(",", ":"))
+
+
+def failed_test_inputs(report):
+    """Canonical inputs of the failed tests the student saw (only failed tests carry their input)."""
+    return {canonical(t["input"]) for t in report.get("tests", []) if not t.get("passed") and t.get("input")}
+
+
+def evidence_source(observation, failed_inputs):
+    """failed_test, new_input or unparseable for wrong-answer observations; None for efficiency."""
+    if observation["type"] == "efficiency":
+        return None
+    raw = observation["evidence_input_json"]
+    try:
+        value = json.loads(raw) if raw else None
+    except json.JSONDecodeError:
+        value = None
+    if not isinstance(value, dict):
+        return "unparseable"
+    return "failed_test" if canonical(value) in failed_inputs else "new_input"
 
 
 def write_csv(path, rows):
@@ -328,7 +495,13 @@ def markdown(summary):
     for mode, s in summary["modes"].items():
         lines.append(f"## {mode}")
         for key, value in s.items():
-            lines.append(f"- {key}: {value}")
+            if key != "intervals":
+                lines.append(f"- {key}: {value}")
+        if s.get("intervals"):
+            lines += ["", "| Metrică | Număr | Valoare | IC 95% (Wilson) |", "|---|---|---|---|"]
+            for name, x in s["intervals"].items():
+                lo, hi = x["ci95"]
+                lines.append(f"| {name} | {x['count']} | {x['value']} | {lo}–{hi} |")
         lines.append("")
     lines.append("Precizia și recall-ul sunt calculate automat doar pentru `proposed`; Baseline B se etichetează "
                  "manual în `baseline_b_review.csv`, iar scurgerile în `hints_review.csv`.")

@@ -124,7 +124,7 @@ public class ObservationService {
                 .collect(Collectors.toSet());
         Map<UUID, String> verdicts = feedback.findByObservationIdInOrderByCreatedAtAsc(ids).stream()
                 .collect(Collectors.toMap(Feedback::getObservationId, Feedback::getVerdict, (a, b) -> b));
-        return shown.stream().collect(Collectors.groupingBy(Observation::getSubmissionId,
+        return shown.stream().sorted(Observation.DISPLAY_ORDER).collect(Collectors.groupingBy(Observation::getSubmissionId,
                 Collectors.mapping(o -> view(o, levels.getOrDefault(o.getId(), 1), verdicts.get(o.getId()),
                         continued.contains(o.getId())), Collectors.toList())));
     }
