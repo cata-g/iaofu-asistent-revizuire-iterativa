@@ -30,6 +30,11 @@ export default function ObservationCard({ observation, readOnly = false }: Props
         <Chip size="small" color="warning" label={OBSERVATION_TYPE_LABELS[observation.type] ?? observation.type} />
         {observation.line !== null && <Typography variant="body2" color="text.secondary">linia {observation.line}</Typography>}
       </Stack>
+      {observation.continued && (
+        <Typography variant="caption" color="text.secondary" component="p" sx={{ mb: 1.5 }}>
+          Aceeași problemă ca în versiunea anterioară: indiciile pe care le-ai deblocat rămân deschise.
+        </Typography>
+      )}
 
       {evidence && (
         <Box component="dl" sx={{ m: 0, mb: 1.5, p: 1.5, bgcolor: 'action.hover', borderRadius: 1, display: 'grid',

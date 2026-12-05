@@ -10,4 +10,6 @@ public interface SubmissionRepository extends JpaRepository<Submission, UUID> {
     List<Submission> findBySessionIdOrderByVersionAsc(UUID sessionId);
 
     Optional<Submission> findTopBySessionIdOrderByVersionDesc(UUID sessionId);
+
+    Optional<Submission> findBySessionIdAndVersion(UUID sessionId, int version);
 }

@@ -118,6 +118,9 @@ class FeedbackFlowTest {
         assertThat(calls).hasSize(1);
         // 2000 * 0.10 / 1e6 + 1000 * 0.50 / 1e6
         assertThat(calls.getFirst().getCostUsd()).isEqualByComparingTo(new BigDecimal("0.0007"));
+        // the exact prompt and the raw reply are kept for the error analysis
+        assertThat(calls.getFirst().getUserPrompt()).contains("two_sum");
+        assertThat(calls.getFirst().getResponseText()).isEqualTo(Fixtures.text("llm/observations-valid.json"));
     }
 
     @Test
@@ -132,6 +135,9 @@ class FeedbackFlowTest {
         verify(llm, times(2)).complete(any());
         assertThat(llmCalls.findAll()).extracting(LlmCall::getPurpose)
                 .containsExactlyInAnyOrder("observations", "observations_retry");
+        // the invalid replies themselves are in the log
+        assertThat(llmCalls.findAll()).extracting(LlmCall::getResponseText)
+                .containsOnly(Fixtures.text("llm/observations-invalid.json"));
     }
 
     @Test

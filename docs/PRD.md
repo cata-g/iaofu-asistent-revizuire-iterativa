@@ -95,7 +95,7 @@ Nivelul arată cât din soluție dezvăluie indiciul, nu cât de gravă este pro
 | 2 – Direcție | Numește categoria de idee sau conceptul relevant | Să spună structura sau algoritmul exact |
 | 3 – Concret | Numește tehnica sau structura specifică și rolul ei | Să scrie codul |
 
-- F15. Implicit este vizibil doar nivelul 1; studentul deblochează nivelul următor cu „Mai mult ajutor”.
+- F15. Implicit este vizibil doar nivelul 1; studentul deblochează nivelul următor cu „Mai mult ajutor”. Dacă aceeași problemă rămâne și în versiunea următoare, nivelurile deblocate se păstrează; avansul rămâne decizia studentului.
 - F16. Filtrul anti-scurgere respinge indiciile de nivel 1 și 2 care conțin termenii interziși ai problemei și le regenerează, cu cel mult două reîncercări.
 
 ### 6.6 Variante de comparație

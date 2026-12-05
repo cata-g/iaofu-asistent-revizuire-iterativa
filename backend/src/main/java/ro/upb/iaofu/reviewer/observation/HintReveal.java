@@ -24,14 +24,27 @@ public class HintReveal {
     @Column(name = "revealed_at", nullable = false)
     private Instant revealedAt;
 
+    /** Unlocked because the same problem was open in the previous version, not asked for now. */
+    @Column(name = "carried_over", nullable = false)
+    private boolean carriedOver;
+
     protected HintReveal() {
     }
 
     public HintReveal(UUID observationId, int level) {
+        this(observationId, level, false);
+    }
+
+    public HintReveal(UUID observationId, int level, boolean carriedOver) {
         this.id = UUID.randomUUID();
         this.observationId = observationId;
         this.level = level;
         this.revealedAt = Instant.now();
+        this.carriedOver = carriedOver;
+    }
+
+    public boolean isCarriedOver() {
+        return carriedOver;
     }
 
     public UUID getObservationId() {

@@ -72,6 +72,8 @@ export interface ObservationView {
   hints: HintView[]
   levelsAvailable: number
   verdict: 'useful' | 'false' | null
+  /** The same problem was open in the previous version; its unlocked hint levels were kept. */
+  continued: boolean
 }
 
 export type LlmStatus = 'ok' | 'not_used' | 'failed' | 'budget_exceeded'

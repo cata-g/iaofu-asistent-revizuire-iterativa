@@ -15,6 +15,7 @@ import {
   Tabs,
   Toolbar,
   Typography,
+  useMediaQuery,
 } from '@mui/material'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useRef, useState } from 'react'
@@ -64,6 +65,8 @@ async function openSession(problemId: string): Promise<SessionState> {
   saveSession(problemId, created.sessionId)
   return { sessionId: created.sessionId, history: null }
 }
+
+type PanelTab = 'statement' | 'feedback' | 'history'
 
 function asResponse(v: VersionView): SubmissionResponse {
   return {
@@ -129,7 +132,11 @@ function WorkspaceBody({ problem: p, session }: { problem: ProblemDetail; sessio
 
   const [code, setCode] = useState(() => savedDraft(sessionId) ?? lastVersion?.code ?? p.starterCode)
   const [latest, setLatest] = useState<SubmissionResponse | null>(lastVersion ? asResponse(lastVersion) : null)
-  const [tab, setTab] = useState<'feedback' | 'history'>('feedback')
+  // 900-1199px (a 1366px laptop at 125% scaling): no room for three columns, so the
+  // statement moves into a tab next to the feedback.
+  const compact = useMediaQuery((theme) => theme.breakpoints.only('md'))
+  const [tab, setTab] = useState<PanelTab>(lastVersion ? 'feedback' : 'statement')
+  const shownTab = tab === 'statement' && !compact ? 'feedback' : tab
   const [finished, setFinished] = useState(history?.finished ?? false)
   const [confirmFinish, setConfirmFinish] = useState(false)
   // A double click fires twice before the button is disabled.
@@ -165,7 +172,7 @@ function WorkspaceBody({ problem: p, session }: { problem: ProblemDetail; sessio
   const highlight = latest?.observations.map((o) => o.line).filter((l): l is number => l !== null) ?? []
 
   return (
-    <Box sx={{ height: { xs: 'auto', lg: '100vh' }, minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
+    <Box sx={{ height: { xs: 'auto', md: '100vh' }, minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
       <AppBar position="static" color="default" elevation={0} sx={{ borderBottom: 1, borderColor: 'divider' }}>
         <Toolbar variant="dense" sx={{ gap: 2 }}>
           <Button component={Link} to="/" size="small">← Probleme</Button>
@@ -178,12 +185,15 @@ function WorkspaceBody({ problem: p, session }: { problem: ProblemDetail; sessio
       </AppBar>
 
       <Box sx={{ flex: 1, minHeight: 0, display: 'grid',
-        gridTemplateColumns: { xs: '1fr', lg: '320px 1fr 420px', xl: '360px 1fr 480px' } }}>
-        <Box sx={{ p: 2, overflow: 'auto', borderRight: { lg: 1 }, borderBottom: { xs: 1, lg: 0 }, borderColor: 'divider' }}>
+        // minmax(0, 1fr): a plain 1fr column cannot shrink below the editor's current pixel width
+        gridTemplateColumns: { xs: 'minmax(0, 1fr)', md: 'minmax(0, 1fr) 400px', lg: '320px minmax(0, 1fr) 420px',
+          xl: '360px minmax(0, 1fr) 480px' } }}>
+        <Box sx={{ p: 2, overflow: 'auto', borderRight: { lg: 1 }, borderBottom: { xs: 1, lg: 0 }, borderColor: 'divider',
+          display: { xs: 'block', md: 'none', lg: 'block' } }}>
           <ProblemStatement problem={p} />
         </Box>
 
-        <Box sx={{ display: 'flex', flexDirection: 'column', minHeight: { xs: 480, lg: 0 } }}>
+        <Box sx={{ display: 'flex', flexDirection: 'column', minHeight: { xs: 480, md: 0 } }}>
           <Box sx={{ flex: 1, minHeight: 0 }}>
             <CodeEditor value={code} onChange={onCodeChange} highlightLines={highlight} readOnly={finished} />
           </Box>
@@ -196,10 +206,11 @@ function WorkspaceBody({ problem: p, session }: { problem: ProblemDetail; sessio
           </Stack>
         </Box>
 
-        <Box sx={{ display: 'flex', flexDirection: 'column', minHeight: 0, borderLeft: { lg: 1 }, borderTop: { xs: 1, lg: 0 },
+        <Box sx={{ display: 'flex', flexDirection: 'column', minHeight: 0, borderLeft: { md: 1 }, borderTop: { xs: 1, md: 0 },
           borderColor: 'divider' }}>
-          <Tabs value={tab} onChange={(_, v: 'feedback' | 'history') => setTab(v)}
+          <Tabs value={shownTab} onChange={(_, v: PanelTab) => setTab(v)}
             sx={{ borderBottom: 1, borderColor: 'divider', minHeight: 40 }}>
+            {compact && <Tab value="statement" label="Enunț" sx={{ minHeight: 40 }} />}
             <Tab value="feedback" label="Feedback" sx={{ minHeight: 40 }} />
             <Tab value="history" label="Versiuni" sx={{ minHeight: 40 }} />
           </Tabs>
@@ -207,15 +218,16 @@ function WorkspaceBody({ problem: p, session }: { problem: ProblemDetail; sessio
             {finished && <Alert severity="info" sx={{ mb: 2 }}>Ai marcat problema ca terminată. Mulțumim!</Alert>}
             {submit.isError && <Alert severity="error" sx={{ mb: 2 }}>{submit.error.message}</Alert>}
             {finish.isError && <Alert severity="error" sx={{ mb: 2 }}>{finish.error.message}</Alert>}
-            {tab === 'feedback' && !latest && !submit.isPending && (
+            {shownTab === 'statement' && <ProblemStatement problem={p} />}
+            {shownTab === 'feedback' && !latest && !submit.isPending && (
               <Paper variant="outlined" sx={{ p: 2 }}>
                 <Typography color="text.secondary">
                   Scrie o soluție și trimite-o. Rezultatele apar aici.
                 </Typography>
               </Paper>
             )}
-            {tab === 'feedback' && latest && <Feedback key={latest.submissionId} latest={latest} timeLimitMs={p.timeLimitMs} />}
-            {tab === 'history' && <HistoryPanel sessionId={sessionId} />}
+            {shownTab === 'feedback' && latest && <Feedback key={latest.submissionId} latest={latest} timeLimitMs={p.timeLimitMs} />}
+            {shownTab === 'history' && <HistoryPanel sessionId={sessionId} />}
           </Box>
         </Box>
       </Box>

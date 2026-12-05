@@ -8,7 +8,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
-/** Checks the budget, calls the model and logs every call with its cost (N4). */
+/** Checks the budget, calls the model and logs every call with its cost (N4), prompt and raw reply. */
 @Service
 public class LlmGateway {
 
@@ -73,13 +73,14 @@ public class LlmGateway {
             long latency = System.currentTimeMillis() - start;
             BigDecimal cost = cost(reply.inputTokens(), reply.outputTokens());
             calls.save(new LlmCall(submissionId, purpose, client.model(), reply.inputTokens(), reply.outputTokens(),
-                    cost, latency, true, null));
+                    cost, latency, true, null).withTexts(request, reply.text()));
             log.info("LLM {}: {} in / {} out tokens, ${} ({} ms)", purpose, reply.inputTokens(), reply.outputTokens(),
                     cost, latency);
             return reply;
         } catch (RuntimeException e) {
             calls.save(new LlmCall(submissionId, purpose, client.model(), 0, 0, BigDecimal.ZERO,
-                    System.currentTimeMillis() - start, false, e.getClass().getSimpleName() + ": " + e.getMessage()));
+                    System.currentTimeMillis() - start, false, e.getClass().getSimpleName() + ": " + e.getMessage())
+                    .withTexts(request, null));
             throw new CallFailedException("LLM call failed: " + e.getMessage(), e);
         }
     }

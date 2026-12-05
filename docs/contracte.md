@@ -220,11 +220,14 @@ Studentul vede cel mult 3 observații confirmate. Observațiile eliminate se sal
   "risk": "Același element poate fi folosit de două ori, deci răspunsul indică un singur index.",
   "hints": [{ "level": 1, "text": "Pe [3, 2, 4] primești [0, 0]. Ce index apare de două ori?" }],
   "levelsAvailable": 3,
-  "verdict": null
+  "verdict": null,
+  "continued": false
 }
 ```
 
-`hints` conține doar nivelurile deblocate (F15). Nivelurile 2 și 3 vin doar prin `next-hint`.
+`hints` conține doar nivelurile deblocate (F15). Nivelurile 2 și 3 vin prin `next-hint`.
+
+**Nivelurile se păstrează între versiuni.** Dacă în versiunea anterioară a fost afișată o observație de același tip, cu linia la cel mult 2 linii distanță, observația nouă pornește cu nivelurile deblocate acolo, iar `continued` e `true`. Studentul nu trebuie să ceară din nou ce deblocase deja; nivelurile păstrate se jurnalizează separat (`carried_over`), ca să nu fie numărate ca cerute din nou.
 
 ## 5. Răspunsul LLM
 
@@ -377,14 +380,16 @@ submission     id uuid PK, session_id FK, version, code, report_json, classifica
 observation    id uuid PK, submission_id FK, type, line, evidence_input_json, risk, hints_json,
                status, reject_reason, student_output_json, expected_output_json,
                leak_retries, shown, created_at
-hint_reveal    id uuid PK, observation_id FK, level, revealed_at
+hint_reveal    id uuid PK, observation_id FK, level, revealed_at, carried_over
 feedback       id uuid PK, observation_id FK, verdict, created_at
 llm_call       id uuid PK, submission_id FK nullable, purpose, model, input_tokens,
-               output_tokens, cost_usd, latency_ms, success, error, created_at
+               output_tokens, cost_usd, latency_ms, success, error, created_at,
+               system_prompt, user_prompt, response_text
 ```
 
 - `observation.shown` e `true` pentru observațiile confirmate trimise la student (cel mult 3).
-- `hint_reveal` are un rând pentru nivelul 1, scris când observația e afișată, și câte un rând pentru fiecare `next-hint`.
+- `hint_reveal` are un rând pentru nivelul 1, scris când observația e afișată, și câte un rând pentru fiecare `next-hint`. Nivelurile păstrate din versiunea anterioară au `carried_over = true`; „niveluri cerute” (PRD 10.2) sunt rândurile cu nivel ≥ 2 și `carried_over = false`.
+- `llm_call` păstrează promptul exact (`system_prompt`, `user_prompt`) și răspunsul brut (`response_text`, `null` dacă apelul a eșuat), pentru analiza erorilor.
 - `llm_call.purpose` poate fi `observations`, `observations_retry`, `leak_regeneration` sau `baseline_b`.
 
 ## 8. Ce nu ajunge niciodată la frontend
