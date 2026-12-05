@@ -14,7 +14,9 @@ public record ObservationView(
         String risk,
         List<Hint> hints,
         int levelsAvailable,
-        String verdict) {
+        String verdict,
+        // the same problem was open in the previous version; its unlocked levels were kept
+        boolean continued) {
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record Evidence(JsonNode input, JsonNode actual, JsonNode expected, String description) {

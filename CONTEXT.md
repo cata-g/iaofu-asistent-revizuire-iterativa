@@ -61,7 +61,7 @@ Proveniența problemelor: toate cele 20 de probleme, lanțurile și observațiil
 
 Pentru demo: [`docs/demo-checklist.md`](docs/demo-checklist.md) e lista de verificare a aplicației, cu bugurile găsite în testarea din browser.
 
-Rezultatul pe setul de reglare (15 versiuni): precizie 0,81, recall 0,80, acuratețea clasificării 1,0. Cu `correctness` și `edge_case` considerate același tip, precizia și recall-ul ajung la 1,0. Baseline B a dat cod în 15 din 15 răspunsuri. **Nu sunt cifre pentru raport**: setul de reglare a fost scris odată cu promptul.
+Rezultatul pe setul de reglare (15 versiuni), prima rulare (7 noiembrie): precizie 0,81, recall 0,80, acuratețea clasificării 1,0. A doua rulare (5 decembrie), cu aceleași lanțuri: precizie 0,73, recall 0,73, clasificare 1,0; verificatorul a eliminat o observație falsă (`same_output`), iar filtrul a rescris indiciile a 3 observații. Diferența dintre rulări arată variația LLM-ului de la o rulare la alta. Cu `correctness` și `edge_case` considerate același tip, precizia și recall-ul ajung la 1,0. Baseline B a dat cod în 15 din 15 răspunsuri. **Nu sunt cifre pentru raport**: setul de reglare a fost scris odată cu promptul.
 
 ## 5. Primul task: #29 (încheiat)
 

@@ -2,6 +2,7 @@ package ro.upb.iaofu.reviewer.observation;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 
 import java.util.List;
 import java.util.UUID;
@@ -101,6 +102,55 @@ class ObservationServiceTest {
 
         assertThat(service.views(submission.getId()).getFirst().verdict()).isEqualTo("false");
         assertThatThrownBy(() -> service.feedback(o.getId(), "maybe")).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    private Observation shownInNextVersion(int version, String type, int line) {
+        Submission next = new Submission(submission.getSessionId(), version, "code v" + version);
+        next.setReport("{}", 0, 0, "ok", null);
+        next.setLlmStatus("ok");
+        submissions.save(next);
+        Observation o = new Observation(next.getId(), type, line, "{\"nums\":[3,3],\"target\":6}", "risc",
+                "[\"nou 1\",\"nou 2\",\"nou 3\"]");
+        observations.save(o);
+        service.show(List.of(o));
+        return o;
+    }
+
+    @Test
+    void unlockedLevelsCarryOverWhenTheSameProblemPersists() {
+        Observation first = observation(true);
+        service.nextHint(first.getId());
+
+        Observation again = shownInNextVersion(2, "edge_case", 5);
+
+        ObservationView view = service.views(again.getSubmissionId()).getFirst();
+        assertThat(view.hints()).extracting(ObservationView.Hint::text).containsExactly("nou 1", "nou 2");
+        assertThat(view.continued()).isTrue();
+        // the carried level is logged apart, so it is not counted as asked for again
+        assertThat(reveals.findByObservationIdIn(List.of(again.getId())))
+                .extracting(HintReveal::getLevel, HintReveal::isCarriedOver)
+                .containsExactlyInAnyOrder(tuple(1, false), tuple(2, true));
+        assertThat(service.nextHint(again.getId()).level()).isEqualTo(3);
+    }
+
+    @Test
+    void anotherTypeStartsAtLevelOne() {
+        service.nextHint(observation(true).getId());
+
+        Observation otherType = shownInNextVersion(2, "efficiency", 4);
+
+        ObservationView view = service.views(otherType.getSubmissionId()).getFirst();
+        assertThat(view.hints()).hasSize(1);
+        assertThat(view.continued()).isFalse();
+    }
+
+    @Test
+    void aProblemElsewhereInTheCodeStartsAtLevelOne() {
+        service.nextHint(observation(true).getId());
+
+        Observation farAway = shownInNextVersion(2, "edge_case", 4 + ObservationService.SAME_PROBLEM_LINE_DISTANCE + 1);
+
+        assertThat(service.views(farAway.getSubmissionId()).getFirst().hints()).hasSize(1);
     }
 
     @Test

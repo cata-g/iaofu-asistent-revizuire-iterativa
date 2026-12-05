@@ -46,6 +46,15 @@ public class LlmCall {
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
 
+    @Column(name = "system_prompt", columnDefinition = "TEXT")
+    private String systemPrompt;
+
+    @Column(name = "user_prompt", columnDefinition = "TEXT")
+    private String userPrompt;
+
+    @Column(name = "response_text", columnDefinition = "TEXT")
+    private String responseText;
+
     protected LlmCall() {
     }
 
@@ -62,6 +71,22 @@ public class LlmCall {
         this.success = success;
         this.error = error;
         this.createdAt = Instant.now();
+    }
+
+    /** The exact prompt sent and the raw reply (null when the call failed), for the error analysis. */
+    public LlmCall withTexts(LlmClient.Request request, String response) {
+        this.systemPrompt = request.system();
+        this.userPrompt = request.user();
+        this.responseText = response;
+        return this;
+    }
+
+    public String getUserPrompt() {
+        return userPrompt;
+    }
+
+    public String getResponseText() {
+        return responseText;
     }
 
     public String getPurpose() {
