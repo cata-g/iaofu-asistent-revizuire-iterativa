@@ -44,6 +44,8 @@ export default function CodeEditor({ value, onChange, highlightLines = [], readO
         glyphMargin: true,
         tabSize: 4,
         insertSpaces: true,
+        // follow the column when the window is resized
+        automaticLayout: true,
       }}
     />
   )

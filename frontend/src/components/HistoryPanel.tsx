@@ -50,7 +50,8 @@ export default function HistoryPanel({ sessionId }: { sessionId: string }) {
           // @monaco-editor/react disposes the models before the widget on unmount and logs an error otherwise
           keepCurrentOriginalModel
           keepCurrentModifiedModel
-          options={{ readOnly: true, renderSideBySide: false, minimap: { enabled: false }, scrollBeyondLastLine: false }}
+          options={{ readOnly: true, renderSideBySide: false, minimap: { enabled: false }, scrollBeyondLastLine: false,
+            automaticLayout: true }}
         />
       </Box>
       <Box component="ol" sx={{ m: 0, pl: 3 }}>

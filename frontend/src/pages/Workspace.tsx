@@ -178,7 +178,8 @@ function WorkspaceBody({ problem: p, session }: { problem: ProblemDetail; sessio
       </AppBar>
 
       <Box sx={{ flex: 1, minHeight: 0, display: 'grid',
-        gridTemplateColumns: { xs: '1fr', lg: '320px 1fr 420px', xl: '360px 1fr 480px' } }}>
+        // minmax(0, 1fr): a plain 1fr column cannot shrink below the editor's current pixel width
+        gridTemplateColumns: { xs: 'minmax(0, 1fr)', lg: '320px minmax(0, 1fr) 420px', xl: '360px minmax(0, 1fr) 480px' } }}>
         <Box sx={{ p: 2, overflow: 'auto', borderRight: { lg: 1 }, borderBottom: { xs: 1, lg: 0 }, borderColor: 'divider' }}>
           <ProblemStatement problem={p} />
         </Box>

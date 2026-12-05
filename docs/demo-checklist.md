@@ -117,6 +117,7 @@ Legendă: `[x]` verificat și merge; `[!]` bug găsit, vezi secțiunea „Buguri
 | 14 | 5.3 | DFS recursiv care cade cu `RecursionError` pe inputul mare: observația corectă a LLM-ului era eliminată (verificatorul cerea un timeout) | reparat: o eroare măsurată pe un input mare confirmă și ea observația |
 | 15 | 5.1 | Un input-dovadă foarte lung (o grilă de mii de caractere) umplea ecranul | reparat: valorile lungi se scurtează în interfață |
 | 16 | 1.6 | După un redeploy, browserul putea păstra versiunea veche a aplicației; cu backend-ul oprit se afișa HTML-ul brut al erorii 502, după ~26 s | reparat: `index.html` se revalidează mereu; mesaj în română după ~5 s |
+| 17 | 9.3 | După redimensionarea ferestrei, coloana editorului nu se mai micșora; panoul din dreapta (tab-uri, „Utilă” / „Falsă”) ieșea din ecran | reparat: coloana `minmax(0, 1fr)` și editorul Monaco cu `automaticLayout` |
 
 ## Cum s-a verificat
 
