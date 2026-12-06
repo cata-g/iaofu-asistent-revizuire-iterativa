@@ -8,7 +8,8 @@ Documente:
 
 - [`docs/PRD.md`](docs/PRD.md): cerințele;
 - [`docs/contracte.md`](docs/contracte.md): formatele comune și API-ul;
-- [`CONTEXT.md`](CONTEXT.md): deciziile și starea proiectului.
+- [`CONTEXT.md`](CONTEXT.md): deciziile și starea proiectului;
+- [`docs/date-limite-cost.md`](docs/date-limite-cost.md): proveniența datelor, limitele, costul și corectarea rezultatelor.
 
 ## Cerințe
 
