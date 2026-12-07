@@ -105,7 +105,3 @@ Cu promptul actual, singurele erori rămase sunt aceleași două versiuni, la ca
     Rezultatele sunt exploratorii: medie și interval pe variantă, plus observații calitative.
 
 3. **O singură îmbunătățire, justificată de date** (săptămâna 12), aleasă după analiza erorilor și după studiu, cu evaluarea rulată înainte și după. Candidatul principal: dovezi construite de model, nu doar teste copiate, ca verificatorul să aibă ce elimina.
-
-4. **Livrabilele finale:** codul cu setul de test, raportul de 4-6 pagini și demo-ul de 7 minute.
-
-**Întrebare deschisă:** vrem confirmarea profesorului pentru interpretarea „modificării de cod” ca diferența dintre versiunile succesive ale aceluiași student.
