@@ -31,6 +31,8 @@ docker compose up --build
 
 La prima pornire, containerul `piston-init` instalează Python 3.12 în Piston, ceea ce durează aproximativ un minut.
 
+Dacă portul 8080 e ocupat pe mașina ta, pune `BACKEND_PORT=8081` (sau alt port) în `.env`. Aplicația rămâne la http://localhost:5173, pentru că frontend-ul vorbește cu backend-ul prin rețeaua Docker. Fără `ANTHROPIC_API_KEY`, aplicația merge, dar afișează doar rezultatele testelor.
+
 Varianta testată se alege din URL: `http://localhost:5173/?mode=baseline_a&participant=P3`. Valorile pentru `mode` sunt `proposed` (implicit), `baseline_a` și `baseline_b`. Aplicația păstrează parametrii pentru tab-ul curent și îi scoate din bara de adrese, deci participantul nu vede varianta.
 
 ## Studiul cu utilizatori
@@ -92,6 +94,7 @@ python scripts/check_problem.py problems/<id> --run versiune.py   # rulează o s
 | `ANTHROPIC_API_KEY` | (lipsă) | cheia LLM, doar în `.env`; fără ea, aplicația merge doar cu rezultatele testelor |
 | `LLM_MODEL` | `claude-haiku-5-5` | modelul pentru observații și Baseline B |
 | `LLM_BUDGET_USD` | `1.00` | plafonul de cost, adunat din tabela `llm_call`; după atingerea lui se afișează doar rezultatele testelor |
+| `BACKEND_PORT` | `8080` | portul backend-ului pe mașina gazdă, în compose |
 | `PISTON_URL` | `http://localhost:2000` | |
 | `PROBLEMS_DIR` | `../problems` | |
 | `DB_URL`, `DB_USER`, `DB_PASSWORD` | H2 în memorie | în compose: PostgreSQL |
@@ -104,5 +107,5 @@ frontend/   React, Vite, TypeScript, Monaco
 problems/   setul de probleme (enunț, teste, referință, generator, lanțul de versiuni) și split.json
 fixtures/   date de test pentru dezvoltare
 scripts/    verificarea problemelor, testele în Docker, evaluarea, linkurile pentru studiu
-docs/       PRD și contracte
+docs/       PRD, contracte, scenariile de test, scenariul de demo și raportul etapei 2
 ```
