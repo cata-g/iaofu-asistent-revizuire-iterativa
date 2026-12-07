@@ -2,13 +2,11 @@
 
 **Asistent de revizuire iterativă pentru exerciții de algoritmică.** Tema 18, *Revizuirea codului cu indicii pentru autor*. Inteligență artificială orientată către factorul uman, Master Știința Datelor, Politehnica București, 2026-2027.
 
-**Echipa:** Cătălin Barabas, [colegul 2], [colegul 3]. **Cod:** arhiva atașată; pașii de rulare sunt în `README.md`.
-
 ## 1. Ce am construit
 
 Un student rezolvă o problemă de algoritmică în mai multe versiuni. La fiecare versiune, aplicația rulează codul pe teste ascunse, arată ce s-a rezolvat, ce regresie a apărut și ce a rămas, și oferă observații cu indicii gradate care nu dau soluția. **LLM-ul propune ipoteze, iar faptele vin din execuție:** o observație ajunge la student doar dacă un contraexemplu rulat o confirmă.
 
-Prototipul acoperă tot fluxul din PRD §5 și pornește cu o singură comandă (`docker compose up --build`). Aceeași interfață servește trei variante, alese din linkul de studiu și ascunse participantului:
+Prototipul acoperă tot fluxul de lucru planificat (alegerea problemei, versiuni succesive, observații, marcaje, terminare) și pornește cu o singură comandă (`docker compose up --build`). Aceeași interfață servește trei variante, alese din linkul de studiu și ascunse participantului:
 
 | Variantă | Ce primește studentul |
 |---|---|
@@ -16,7 +14,7 @@ Prototipul acoperă tot fluxul din PRD §5 și pornește cu o singură comandă 
 | **Baseline A** | doar rezultatele testelor, ca pe LeetCode |
 | **Baseline B** | rezultatele testelor și același LLM întrebat „ce e greșit aici?”, fără verificare și fără niveluri |
 
-**Date.** 20 de probleme, câte 2-3 pe fiecare din cele 7 categorii din PRD (hashing, doi pointeri, sortare și intervale, stivă, căutare binară, grafuri, programare dinamică). Fiecare are:
+**Date.** 20 de probleme, câte 2-3 pe fiecare din cele 7 categorii planificate (hashing, doi pointeri, sortare și intervale, stivă, căutare binară, grafuri, programare dinamică). Fiecare are:
 
 - enunț, exemple și semnătură;
 - soluție de referință;
@@ -38,15 +36,15 @@ Setul e împărțit în 5 probleme de reglare și 15 de test. Pe setul de test n
 | **Filtrul anti-scurgere** | Caută termenii interziși ai problemei în risc și în indiciile de nivel 1-2, inclusiv formele flexionate și fără diacritice. Cere modelului rescrierea, de cel mult 2 ori, iar dacă textul încă dezvăluie soluția, observația e eliminată. |
 | **Indicii gradate** | Implicit e vizibil doar nivelul 1; studentul cere fiecare nivel următor. Dacă aceeași problemă rămâne în versiunea următoare, nivelurile deschise se păstrează. |
 | **Jurnalul** (PostgreSQL) | Fiecare versiune, rezultatele testelor, observațiile confirmate și eliminate (cu motivul), indiciile deblocate (cu momentul), marcajele studentului și fiecare apel LLM (prompt, răspuns brut, tokeni, cost, latență). Toate se exportă CSV. |
-| **Evaluarea** | Un runner trece lanțurile prin toate variantele. Calculează metricile din PRD 10.1, o ablație a verificatorului, intervale Wilson de 95% și analiza automată a erorilor, cu coloane pentru confirmarea manuală. |
+| **Evaluarea** | Un runner trece lanțurile prin toate variantele. Calculează metricile de evaluare planificate (precizie, erori ratate, clasificare, efectul verificatorului, cost), o ablație a verificatorului, intervale Wilson de 95% și analiza automată a erorilor, cu coloane pentru confirmarea manuală. |
 
-**Stack:** Spring Boot 4 (Java 21), React + Vite + TypeScript, cu editorul și diff-ul Monaco, MUI, PostgreSQL și Piston. Calitatea e verificată de 97 de teste backend (Piston și LLM-ul sunt simulate) și de CI pe fiecare PR. Am mai scris 27 de scenarii de acceptare, derivate din cerințele PRD; toate au trecut în browser (`docs/test-scenarios.md`).
+**Stack:** Spring Boot 4 (Java 21), React + Vite + TypeScript, cu editorul și diff-ul Monaco, MUI, PostgreSQL și Piston. Calitatea e verificată de 97 de teste backend (Piston și LLM-ul sunt simulate) și de CI pe fiecare PR. Am mai scris 27 de scenarii de acceptare, derivate din cerințele funcționale; toate au trecut în browser (`docs/test-scenarios.md`).
 
 ## 3. Probleme întâmpinate
 
 1. **Execuția izolată.** API-ul public Piston nu mai e liber, așa că îl găzduim local. Containerul cere `--privileged` și cgroup v2, care pe Windows înseamnă WSL actualizat. Clientul HTTP Java trimitea antete de upgrade la HTTP/2 pe care Piston le refuza, deci am forțat HTTP/1.1.
 2. **Limita de CPU a sandbox-ului.** Piston oprea tot procesul după 3 s de CPU. Un student cu bucle infinite pe mai multe teste primea „eroare” în loc de rezultate pe fiecare test. Am egalat limita de CPU cu cea de timp și am redus limita pe testele mici la 1 s, ca o trimitere să rămână sub 30 s (N1).
-3. **Confuzia între tipuri.** Principala sursă de erori a fost eticheta `correctness` față de `edge_case`: diagnosticul era bun, dar tipul diferit de cel din cheia de răspuns. Am legat tipul de grupul testelor picate și am cerut linia cauzei, nu a simptomului. Pe setul de reglare, precizia strictă a urcat de la 0,73-0,81 la 0,87 (§4).
+3. **Confuzia între tipuri.** Principala sursă de erori a fost eticheta `correctness` față de `edge_case`: diagnosticul era bun, dar tipul diferit de cel din cheia de răspuns. Am legat tipul de grupul testelor picate și am cerut linia cauzei, nu a simptomului. Pe setul de reglare, precizia strictă a urcat de la 0,73-0,81 la 0,87 (secțiunea 4).
 4. **Verificatorul accepta doar timeout-uri.** Un DFS recursiv care cade cu `RecursionError` pe grila mare era diagnosticat corect de LLM, dar observația era eliminată. Am extins verificarea la erorile măsurate pe inputurile mari.
 5. **Scurgerile în română.** Filtrul ratara formele flexionate („dicționarul”) și riscul, care se afișează împreună cu nivelul 1. Acum potrivește prefixe pentru termenii lungi și verifică și riscul. Un termen devine permis dacă studentul folosește deja construcția respectivă.
 6. **Răspunsuri LLM invalide și indisponibilitate.** Ieșirea structurată, cu o reîncercare la JSON invalid, a eliminat aproape toate erorile de format. O observație cu forma greșită se elimină singură, fără să le piardă pe celelalte. La expirarea cheii API sau la atingerea plafonului de cost, aplicația afișează doar rezultatele testelor (N3).
@@ -88,7 +86,7 @@ Cu promptul actual, singurele erori rămase sunt aceleași două versiuni, la ca
 
 ## 5. Preambul pentru Etapa 3
 
-1. **Evaluarea finală (PRD 10.1)** se face pe setul de test (15 probleme, 45 de versiuni), rulat o singură dată, pentru sistemul propus și Baseline B. Raportăm:
+1. **Evaluarea automată finală** se face pe setul de test (15 probleme, 45 de versiuni), rulat o singură dată, pentru sistemul propus și Baseline B. Raportăm:
 
     - precizia și recall-ul, strict și lenient, cu intervale;
     - erorile ratate, ponderate după severitate;
@@ -98,7 +96,7 @@ Cu promptul actual, singurele erori rămase sunt aceleași două versiuni, la ca
 
     Răspunsurile Baseline B și un eșantion de indicii se etichetează manual, de doi membri, independent. Erorile se încadrează pe cauze, pornind de la `errors.csv`.
 
-2. **Studiul cu utilizatori (PRD 10.2)** se face cu 4-6 colegi. Fiecare rezolvă trei probleme similare, câte una pe fiecare variantă, în ordine rotită, cu 15 minute pe problemă. Linkurile se generează cu `scripts/study_links.py`. Măsurăm:
+2. **Studiul cu utilizatori** se face cu 4-6 colegi. Fiecare rezolvă trei probleme similare, câte una pe fiecare variantă, în ordine rotită, cu 15 minute pe problemă. Linkurile se generează cu `scripts/study_links.py`. Măsurăm:
 
     - rezolvarea: câți termină și după câte versiuni;
     - autonomia: nivelurile cerute (fără cele păstrate automat) și o scală 1-5;
