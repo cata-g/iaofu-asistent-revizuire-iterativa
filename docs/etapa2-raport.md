@@ -84,7 +84,7 @@ Cu promptul actual, singurele erori rămase sunt aceleași două versiuni, la ca
     - Problemele și adnotările au fost scrise de un model Claude, iar sistemul evaluat folosește tot un model Claude. Evaluarea poate fi deci favorabilă sistemului.
     - Temperatura nu se poate fixa la modelele actuale. Reproductibilitatea vine din răspunsurile salvate, nu din rerulare.
 
-## 5. Preambul pentru Etapa 3
+## 5. Introducere în Etapa 3
 
 1. **Evaluarea automată finală** se face pe setul de test (15 probleme, 45 de versiuni), rulat o singură dată, pentru sistemul propus și Baseline B. Raportăm:
 
