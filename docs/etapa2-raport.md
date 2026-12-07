@@ -84,7 +84,7 @@ Cu promptul actual, singurele erori rămase sunt aceleași două versiuni, la ca
     - Problemele și adnotările au fost scrise de un model Claude, iar sistemul evaluat folosește tot un model Claude. Evaluarea poate fi deci favorabilă sistemului.
     - Temperatura nu se poate fixa la modelele actuale. Reproductibilitatea vine din răspunsurile salvate, nu din rerulare.
 
-## 5. Preambul pentru Etapa 3
+## 5. Introducere în Etapa 3
 
 1. **Evaluarea automată finală** se face pe setul de test (15 probleme, 45 de versiuni), rulat o singură dată, pentru sistemul propus și Baseline B. Raportăm:
 
@@ -104,8 +104,4 @@ Cu promptul actual, singurele erori rămase sunt aceleași două versiuni, la ca
 
     Rezultatele sunt exploratorii: medie și interval pe variantă, plus observații calitative.
 
-3. **O singură îmbunătățire, justificată de date** (săptămâna 12), aleasă după analiza erorilor și după studiu, cu evaluarea rulată înainte și după. Candidatul principal: dovezi construite de model, nu doar teste copiate, ca verificatorul să aibă ce elimina.
-
-4. **Livrabilele finale:** codul cu setul de test, raportul de 4-6 pagini și demo-ul de 7 minute.
-
-**Întrebare deschisă:** vrem confirmarea profesorului pentru interpretarea „modificării de cod” ca diferența dintre versiunile succesive ale aceluiași student.
+3. **O singură îmbunătățire, justificată de date**, aleasă după analiza erorilor și după studiu, cu evaluarea rulată înainte și după. Candidatul principal: dovezi construite de model, nu doar teste copiate, ca verificatorul să aibă ce elimina.
